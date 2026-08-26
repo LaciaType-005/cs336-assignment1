@@ -9,6 +9,20 @@ import torch
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 
+from cs336_basics.linear import (
+    my_Linear,
+    my_embedding,
+    RMSNorm,
+    SwiGLU,
+    RoPE,
+    softmax,
+    scaled_dot_product_attention,
+    multihead_attention,
+    multihead_attention_with_rope,
+    transformer_block,
+)
+from einops import einsum
+
 
 def run_linear(
     d_in: int,
@@ -29,7 +43,10 @@ def run_linear(
         Float[Tensor, "... d_out"]: The transformed output of your linear module.
     """
 
-    raise NotImplementedError
+    linear_layer = my_Linear(d_in, d_out)
+    linear_layer.weight.data = weights
+    return linear_layer.forward(in_features)
+    # raise NotImplementedError
 
 
 def run_embedding(
@@ -51,6 +68,9 @@ def run_embedding(
         Float[Tensor, "... d_model"]: Batch of embeddings returned by your Embedding layer.
     """
 
+    embedding = my_embedding(vocab_size, d_model)
+    embedding.weight.data = weights
+    return embedding.forward(token_ids)
     raise NotImplementedError
 
 
@@ -83,6 +103,9 @@ def run_swiglu(
     # swiglu.w1.weight.data = w1_weight
     # swiglu.w2.weight.data = w2_weight
     # swiglu.w3.weight.data = w3_weight
+
+    swiglu = SwiGLU(w1_weight, w2_weight, w3_weight)
+    return swiglu.forward(in_features)
     raise NotImplementedError
 
 
@@ -104,6 +127,7 @@ def run_scaled_dot_product_attention(
     Returns:
         Float[Tensor, " ... queries d_v"]: Output of SDPA
     """
+    return scaled_dot_product_attention(Q, K, V, mask)
     raise NotImplementedError
 
 
@@ -138,6 +162,10 @@ def run_multihead_self_attention(
         Float[Tensor, " ... sequence_length d_model"]: Tensor with the output of running your optimized, batched multi-headed attention
         implementation with the given QKV projection weights and input features.
     """
+    self_attention = multihead_attention(
+        d_model, num_heads, q_proj_weight, k_proj_weight, v_proj_weight, o_proj_weight
+    )
+    return self_attention.forward(in_features)
     raise NotImplementedError
 
 
@@ -178,6 +206,19 @@ def run_multihead_self_attention_with_rope(
         Float[Tensor, " ... sequence_length d_model"]: Tensor with the output of running your optimized, batched multi-headed attention
         implementation with the given QKV projection weights and input features.
     """
+
+    attention_rope = multihead_attention(
+        d_model,
+        num_heads,
+        q_proj_weight,
+        k_proj_weight,
+        v_proj_weight,
+        o_proj_weight,
+        theta=theta,
+        token_positions=token_positions,
+        max_seq_len=max_seq_len,
+    )
+    return attention_rope.forward(in_features)
     raise NotImplementedError
 
 
@@ -200,6 +241,9 @@ def run_rope(
     Returns:
         Float[Tensor, " ... sequence_length d_k"]: Tensor with RoPEd input.
     """
+
+    rope = RoPE(theta=theta, d_k=d_k, max_seq_len=max_seq_len)
+    return rope.forward(in_query_or_key, token_positions=token_positions)
     raise NotImplementedError
 
 
@@ -273,6 +317,11 @@ def run_transformer_block(
         Float[Tensor, "batch sequence_length d_model"] Tensor with the output of
         running the Transformer block on the input features while using RoPE.
     """
+
+    transformer_blk = transformer_block(
+        d_model, num_heads, d_ff, max_seq_len, theta, weights, in_features
+    )
+    return transformer_blk.forward(in_features)
     raise NotImplementedError
 
 
@@ -378,6 +427,9 @@ def run_rmsnorm(
         Float[Tensor,"... d_model"]: Tensor of with the same shape as `in_features` with the output of running
         RMSNorm of the `in_features`.
     """
+
+    rmsnorm_layer = RMSNorm(d_model, eps, weight=weights)
+    return rmsnorm_layer.forward(in_features)
     raise NotImplementedError
 
 
@@ -431,6 +483,8 @@ def run_softmax(in_features: Float[Tensor, " ..."], dim: int) -> Float[Tensor, "
         Float[Tensor, "..."]: Tensor of with the same shape as `in_features` with the output of
         softmax normalizing the specified `dim`.
     """
+
+    return softmax(in_features, dim)
     raise NotImplementedError
 
 
@@ -452,7 +506,9 @@ def run_cross_entropy(
     raise NotImplementedError
 
 
-def run_gradient_clipping(parameters: Iterable[torch.nn.Parameter], max_l2_norm: float) -> None:
+def run_gradient_clipping(
+    parameters: Iterable[torch.nn.Parameter], max_l2_norm: float
+) -> None:
     """Given a set of parameters, clip their combined gradients to have l2 norm at most max_l2_norm.
 
     Args:
@@ -589,4 +645,8 @@ def run_train_bpe(
                 representing that <token1> was merged with <token2>.
                 Merges are ordered by order of creation.
     """
-    raise NotImplementedError
+    with open(input_path, "rb") as f:
+        vocab, merges = train_bpe(f, special_tokens, **kwargs)
+
+    return vocab, merges
+    # raise NotImplementedError
