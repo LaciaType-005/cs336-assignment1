@@ -20,7 +20,10 @@ from cs336_basics.linear import (
     multihead_attention,
     multihead_attention_with_rope,
     transformer_block,
+    transformer_LM,
 )
+
+from cs336_basics.bpe import train_bpe
 from einops import einsum
 
 
@@ -68,8 +71,7 @@ def run_embedding(
         Float[Tensor, "... d_model"]: Batch of embeddings returned by your Embedding layer.
     """
 
-    embedding = my_embedding(vocab_size, d_model)
-    embedding.weight.data = weights
+    embedding = my_embedding(vocab_size, d_model, weight=weights)
     return embedding.forward(token_ids)
     raise NotImplementedError
 
@@ -215,10 +217,10 @@ def run_multihead_self_attention_with_rope(
         v_proj_weight,
         o_proj_weight,
         theta=theta,
-        token_positions=token_positions,
+        # token_positions=token_positions,
         max_seq_len=max_seq_len,
     )
-    return attention_rope.forward(in_features)
+    return attention_rope.forward(in_features, token_positions)
     raise NotImplementedError
 
 
@@ -319,7 +321,7 @@ def run_transformer_block(
     """
 
     transformer_blk = transformer_block(
-        d_model, num_heads, d_ff, max_seq_len, theta, weights, in_features
+        d_model, num_heads, d_ff, max_seq_len, theta, weights
     )
     return transformer_blk.forward(in_features)
     raise NotImplementedError
@@ -404,6 +406,18 @@ def run_transformer_lm(
         Float[Tensor, "batch_size sequence_length vocab_size"]: Tensor with the predicted unnormalized
         next-word distribution for each token.
     """
+
+    transformer_lm = transformer_LM(
+        vocab_size,
+        context_length,
+        d_model,
+        num_layers,
+        num_heads,
+        d_ff,
+        rope_theta,
+        weights,
+    )
+    return transformer_lm.forward(in_indices)
     raise NotImplementedError
 
 
@@ -646,7 +660,7 @@ def run_train_bpe(
                 Merges are ordered by order of creation.
     """
     with open(input_path, "rb") as f:
-        vocab, merges = train_bpe(f, special_tokens, **kwargs)
+        vocab, merges = train_bpe(f, vocab_size, special_tokens, **kwargs)
 
     return vocab, merges
     # raise NotImplementedError
