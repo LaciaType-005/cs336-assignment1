@@ -2,6 +2,7 @@ import regex as re
 from itertools import islice
 from typing import BinaryIO
 from collections import defaultdict
+from collections.abc import Iterable, Iterator
 import heapq
 
 PAT = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
@@ -81,8 +82,6 @@ class BPE:
         ]
         heapq.heapify(heap_items)
         self.heap = heap_items
-        for n in self.heap[:5]:
-            print(n.pair, n.counts)
 
     def train(self):
         while len(self.vocab) < self.vocab_size:
@@ -168,6 +167,14 @@ class BPE:
         return True
 
 
+def pre_tokenize(text: str, special_tokens):
+    if not special_tokens:
+        return [text]
+    special_tokens.sort(key=len, reverse=True)
+    pattern = "(" + "|".join(re.escape(tok) for tok in special_tokens) + ")"
+    return re.split(pattern, text)
+
+
 def train_bpe(
     file: BinaryIO,
     vocab_size: int,
@@ -177,10 +184,11 @@ def train_bpe(
 
     content = file.read()
     text = content.decode("utf-8")
-    pattern = "|".join(re.escape(tok) for tok in special_tokens)
-    text_list = re.split(pattern, text)
+    text_list = pre_tokenize(text, special_tokens)
     words_counts = defaultdict(int)
     for te in text_list:
+        if te in special_tokens:
+            continue
         te = re.findall(PAT, te)
         for word in te:
             word: bytes = word.encode("utf-8")
@@ -189,3 +197,73 @@ def train_bpe(
     bpe = BPE(vocab_size, words_counts, special_tokens)
     bpe.train()
     return bpe.vocab, bpe.merges
+
+
+class Tokenizer:
+    def __init__(self, vocab, merges, special_tokens=None):
+        self.vocab = vocab
+        self.merges = merges
+        if special_tokens is not None:
+            self.special_tokens = special_tokens
+        else:
+            self.special_tokens = []
+        self.mergesdict = {}
+        for ind, merge in enumerate(merges):
+            self.mergesdict[merge] = ind
+        self.bytes_to_int = {}
+        for id, word in self.vocab.items():
+            self.bytes_to_int[word] = id
+
+    def encode(self, text: str):
+        text_list = pre_tokenize(text, self.special_tokens)
+        words_counts = defaultdict(int)
+        words_dict = defaultdict(list)
+        result = []
+        for i in range(len(text_list)):
+            if text_list[i] in self.special_tokens:
+                continue
+            text_list[i] = re.findall(PAT, text_list[i])
+            for word in text_list[i]:
+                word: bytes = word.encode("utf-8")
+                words_counts[word] += 1
+
+        for word, count in words_counts.items():
+            subword_list = []
+            for i in range(len(word)):
+                subword_list.append(word[i : i + 1])
+            priority = len(self.merges)
+            index = -1
+            while True:
+                for i in range(len(subword_list) - 1):
+                    pair = (subword_list[i], subword_list[i + 1])
+                    if pair in self.mergesdict:
+                        if priority > self.mergesdict[pair]:
+                            priority = self.mergesdict[pair]
+                            index = i
+                if index == -1:
+                    break
+                subword_list[index : index + 2] = [
+                    subword_list[index] + subword_list[index + 1]
+                ]
+                priority = len(self.merges)
+                index = -1
+            for subword in subword_list:
+                words_dict[word].append(self.bytes_to_int[subword])
+
+        for fragment in text_list:
+            if fragment in self.special_tokens:
+                result += [self.bytes_to_int[fragment.encode("utf-8")]]
+                continue
+            for word in fragment:
+                result += [*words_dict[word.encode("utf-8")]]
+        return result
+
+    def encode_iterable(self, iterable: Iterable[str]) -> Iterator[int]:
+        for it in iterable:
+            yield from self.encode(it)
+
+    def decode(self, ids: list[int]):
+        result = bytes()
+        for id in ids:
+            result += self.vocab[id]
+        return result.decode("utf-8", errors="replace")

@@ -72,7 +72,7 @@ class RMSNorm(nn.Module):
         self.d_model = d_model
         self.eps = eps
         if weight == None:
-            self.weight = nn.Parameter(torch.ones(d_model))
+            self.weight = nn.Parameter(torch.ones(d_model, device=device))
         else:
             self.weight = nn.Parameter(weight)
 
@@ -118,18 +118,6 @@ class RoPE(nn.Module):
         self.register_buffer("sin_table", self.sin, persistent=False)
 
     def forward(self, x: torch.Tensor, token_positions: torch.Tensor):
-        # x = x.reshape(*x.shape[:-1], self.d_k // 2, 2)
-        # theta_tensor = token_positions.unsqueeze(-1) / self.theta ** (
-        #    (2 * torch.arange(1, self.d_k // 2 + 1) - 2) / self.d_k
-        # )
-        ## (seq_len, d_k / 2)
-        # cos_theta = torch.cos(theta_tensor)
-        # sin_theta = torch.sin(theta_tensor)
-        # x[..., 0], x[..., 1] = (
-        #    x[..., 0] * cos_theta - x[..., 1] * sin_theta,
-        #    x[..., 0] * sin_theta + x[..., 1] * cos_theta,
-        # )
-        # return x.reshape(*x.shape[:-2], self.d_k)
         x = x.reshape(*x.shape[:-1], self.d_k // 2, 2)
         cos_theta = self.cos_table[token_positions]  # (..., seq_len, d_k // 2)
         sin_theta = self.sin_table[token_positions]
@@ -157,8 +145,6 @@ def scaled_dot_product_attention(
     d_k = Q.shape[-1]
     attention = einsum(Q, K, "... q d, ... k d -> ... q k") / math.sqrt(d_k)
     if mask != None:
-        # attention[..., 0 : mask.shape[-2], 0 : mask.shape[-1]][~mask] = -torch.inf
-        # attention[...,0:mask.shape[-2],0:mask.shape[-1]]=torch.where(~mask,-torch.inf,attention[...,0:mask.shape[-2],0:mask.shape[-1]])
         attention = torch.where(mask, attention, -torch.inf)
     attention = softmax(attention, -1)
     return attention @ V
@@ -348,4 +334,13 @@ class transformer_LM(nn.Module):
         )
 
 
-torch.Tensor()
+def cross_entropy(
+    inputs: Float[Tensor, " batch_size vocab_size"], targets: Int[Tensor, " batch_size"]
+):
+    c, _ = torch.max(inputs, dim=1, keepdim=True)
+    inputs = inputs - c
+    numerator = inputs[range(targets.shape[0]), targets]
+    return (
+        torch.sum(-1 * numerator + torch.log(torch.sum(torch.exp(inputs), dim=1)))
+        / targets.shape[0]
+    )
